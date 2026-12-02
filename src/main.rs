@@ -9,6 +9,7 @@ mod device;
 mod diag;
 mod headsetcontrol;
 mod hid_battery;
+mod hyperx;
 mod logitech;
 mod mchose;
 mod mchose_mouse;
@@ -121,6 +122,7 @@ fn main() {
             obs.extend(steelseries::SteelSeries::default().scan(&api));
             obs.extend(vxe::Vxe::default().scan(&api));
             obs.extend(attack_shark::AttackShark::default().scan(&api));
+            obs.extend(hyperx::HyperX::default().scan(&api, true));
             obs.extend(hid_battery::HidBattery::default().scan(&api));
             obs.extend(xbox::scan());
             obs.extend(bluetooth::scan());
