@@ -7,11 +7,12 @@
 //! - A worker thread scans devices and posts WM_APP_UPDATE to the controller.
 
 use crate::device::{Reading, Status, Tracker};
-use crate::{bluetooth, delux, diag, headsetcontrol, hyperx, init_com, logitech, notify, playstation, render, settings, wide, xbox};
+use crate::{attack_shark, bluetooth, corsair, corsair_slipstream, delux, device, diag, headsetcontrol, hid_battery, hyperx, init_com, logitech, mchose, mchose_mouse, notify, playstation, probe, rapoo, razer, render, settings, steelseries, vxe, wide, xbox};
 use std::cell::RefCell;
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::*;
@@ -31,6 +32,7 @@ const CMD_AUTOSTART: usize = 2;
 const CMD_EXIT: usize = 3;
 const CMD_ALERTS: usize = 4;
 const CMD_COPY_DIAGNOSTICS: usize = 5;
+const CMD_PROBE: usize = 6;
 /// WM_POWERBROADCAST: resumed from sleep/hibernate.
 const PBT_APMRESUMEAUTOMATIC: usize = 0x12;
 const CMD_DEVICE_BASE: usize = 100;
@@ -49,7 +51,10 @@ struct App {
     tooltip: HWND,
     taskbar_created: u32,
     light: bool,
-    width: i32,
+    /// Rendered widget size; (0, 0) when there is nothing to show.
+    size: (i32, i32),
+    /// Taskbar layout the current bitmap was rendered for.
+    layout: Option<render::Layout>,
 }
 
 thread_local! {
@@ -60,7 +65,8 @@ thread_local! {
             tooltip: null_mut(),
             taskbar_created: 0,
             light: false,
-            width: 0,
+            size: (0, 0),
+            layout: None,
         })
     };
 }
@@ -75,12 +81,32 @@ pub fn run() {
         let mutex_name = wide(r"Local\taskbar-battery");
         CreateMutexW(null(), 0, mutex_name.as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            return; // already running
+            // The widget stays hidden until a device is found, so say where it is.
+            init_com();
+            let _ = notify::show(
+                "Taskbar Battery is already running",
+                "Its battery levels show on the taskbar, left of the clock, once it finds a supported device.",
+            );
+            return;
         }
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         settings::ensure_autostart();
         settings::register_app_id();
         diag::start();
+        diag::event("autostart", settings::autostart());
+        if !settings::welcomed() {
+            // Nothing shows on the taskbar until a device is found; confirm it started.
+            std::thread::spawn(|| {
+                init_com();
+                match notify::show(
+                    "Taskbar Battery is running",
+                    "Battery levels show on the taskbar, left of the clock. Right-click them for options. Nothing shows until a supported device is found.",
+                ) {
+                    Ok(()) => settings::set_welcomed(),
+                    Err(e) => diag::event("notify", format!("first-run toast failed: {e}")),
+                }
+            });
+        }
 
         let hinst = GetModuleHandleW(null());
         let ctrl_class = wide("TaskbarBatteryController");
@@ -172,10 +198,20 @@ fn worker(controller: usize, rx: Receiver<()>) {
     };
     let mut logi = logitech::Logitech::new();
     let mut delux = delux::Delux::default();
+    let mut mchose = mchose::Mchose::default();
+    let mut mchose_mice = mchose_mouse::MchoseMice::default();
+    let mut corsair = corsair::Corsair::default();
+    let mut corsair_slipstream = corsair_slipstream::CorsairSlipstream::default();
+    let mut attack_shark = attack_shark::AttackShark::default();
+    let mut hid_battery = hid_battery::HidBattery::default();
+    let mut hyperx = hyperx::HyperX::default();
+    let mut rapoo = rapoo::Rapoo::default();
+    let mut razer = razer::Razer::default();
+    let mut steelseries = steelseries::SteelSeries::default();
+    let mut vxe = vxe::Vxe::default();
     let mut tracker = Tracker::default();
     let mut alerts = notify::LowBatteryAlerts::default();
     let mut bt = Vec::new();
-    let mut hyperx_obs = Vec::new();
     let mut last_bt: Option<Instant> = None;
     let mut forced = true;
 
@@ -184,18 +220,27 @@ fn worker(controller: usize, rx: Receiver<()>) {
         let mut obs = logi.scan(&api);
         obs.extend(playstation::scan(&api));
         obs.extend(delux.scan(&api));
+        obs.extend(mchose.scan(&api));
+        obs.extend(mchose_mice.scan(&api));
+        obs.extend(corsair.scan(&api));
+        obs.extend(rapoo.scan(&api));
+        obs.extend(razer.scan(&api));
+        obs.extend(steelseries.scan(&api));
+        obs.extend(vxe.scan(&api));
+        obs.extend(corsair_slipstream.scan(&api));
+        obs.extend(attack_shark.scan(&api));
+        obs.extend(hyperx.scan(&api, forced));
+        obs.extend(hid_battery.scan(&api));
         obs.extend(xbox::scan());
         if forced || last_bt.is_none_or(|t| t.elapsed() >= POLL_BLUETOOTH) {
             bt = bluetooth::scan();
-            hyperx_obs = hyperx::scan(&api);
             if let Some(exe) = headsetcontrol::find() {
-                bt.extend(headsetcontrol::scan(&exe, |pid| logitech::reports_pid(&obs, pid)));
+                bt.extend(headsetcontrol::scan(&exe, |pid| device::read_natively(&obs, pid)));
             }
             last_bt = Some(Instant::now());
         }
-        // Re-feed the last Bluetooth/HyperX results between scans so they don't look gone.
+        // Re-feed the last Bluetooth results between Bluetooth scans so they don't look gone.
         obs.extend(bt.iter().cloned());
-        obs.extend(hyperx_obs.iter().cloned());
         let readings = tracker.update(obs);
         alerts.check(&readings);
         *READINGS.lock().unwrap() = Some(readings);
@@ -256,6 +301,11 @@ unsafe fn ensure_widget() {
         GetModuleHandleW(null()),
         null(),
     );
+    // A child inherits the RTL taskbar's mirroring, which would flip the rendered bitmap.
+    let ex = GetWindowLongW(w, GWL_EXSTYLE) as u32;
+    if ex & WS_EX_LAYOUTRTL != 0 {
+        SetWindowLongW(w, GWL_EXSTYLE, (ex & !WS_EX_LAYOUTRTL) as i32);
+    }
     let (controller, old_tip) = with(|a| (a.controller, a.tooltip));
     if !old_tip.is_null() {
         DestroyWindow(old_tip); // its tool was the previous (dead) widget
@@ -264,7 +314,8 @@ unsafe fn ensure_widget() {
     with(|a| {
         a.widget = w;
         a.tooltip = tip;
-        a.width = 0;
+        a.size = (0, 0);
+        a.layout = None;
     });
     redraw();
 }
@@ -323,8 +374,7 @@ unsafe fn redraw() {
     if tray.is_null() {
         return;
     }
-    let mut tr: RECT = zeroed();
-    GetWindowRect(tray, &mut tr);
+    let layout = taskbar_layout(tray);
     let dpi = GetDpiForWindow(tray).max(96);
     let hidden = settings::hidden_devices();
     // Disconnected devices drop off the bar (they stay listed in the right-click menu).
@@ -334,45 +384,76 @@ unsafe fn redraw() {
         .collect();
     set_tooltip_text(&shown.iter().map(|r| format!("{}: {}", r.name, r.status)).collect::<Vec<_>>());
     let items: Vec<_> = shown.iter().map(|r| (r.kind, r.status)).collect();
-    let width = if items.is_empty() { 0 } else { render::draw(widget, &items, dpi, tr.bottom - tr.top, light) };
-    with(|a| a.width = width);
+    let size = if items.is_empty() { (0, 0) } else { render::draw(widget, &items, dpi, layout, light) };
+    with(|a| {
+        a.size = size;
+        a.layout = Some(layout);
+    });
     place();
 }
 
-/// Keeps the widget just left of the notification area and above the taskbar's XAML content.
-unsafe fn place() {
-    let (widget, width) = with(|a| (a.widget, a.width));
-    if widget.is_null() || IsWindow(widget) == 0 {
-        return;
+/// A taskbar docked left/right is taller than wide; lay the widget out as a column there.
+unsafe fn taskbar_layout(tray: HWND) -> render::Layout {
+    let mut tr: RECT = zeroed();
+    GetWindowRect(tray, &mut tr);
+    let (w, h) = (tr.right - tr.left, tr.bottom - tr.top);
+    if h > w {
+        render::Layout::Column { width: w }
+    } else {
+        render::Layout::Row { height: h }
     }
-    if width == 0 {
-        ShowWindow(widget, SW_HIDE); // nothing to show
+}
+
+/// Keeps the widget next to the notification area (left of it on a horizontal taskbar, above
+/// it on a vertical one) and above the taskbar's XAML content.
+unsafe fn place() {
+    let (widget, (width, height), rendered) = with(|a| (a.widget, a.size, a.layout));
+    if widget.is_null() || IsWindow(widget) == 0 {
         return;
     }
     let tray = find_tray();
     if tray.is_null() {
         return;
     }
+    // Taskbar moved to another edge or resized: the bitmap was drawn for the old shape.
+    if rendered != Some(taskbar_layout(tray)) {
+        redraw(); // sets the new layout, then calls back here
+        return;
+    }
+    if width == 0 {
+        ShowWindow(widget, SW_HIDE); // nothing to show
+        return;
+    }
     let mut tr: RECT = zeroed();
     GetWindowRect(tray, &mut tr);
+    let mut nr: RECT = zeroed();
     let notify = FindWindowExW(tray, null_mut(), wide("TrayNotifyWnd").as_ptr(), null());
-    let mut right = tr.right;
-    if !notify.is_null() {
-        let mut nr: RECT = zeroed();
-        GetWindowRect(notify, &mut nr);
-        if nr.right > nr.left {
-            right = nr.left;
-        }
-    }
+    let has_notify = !notify.is_null() && GetWindowRect(notify, &mut nr) != 0 && nr.right > nr.left;
     let margin = 4 * GetDpiForWindow(tray).max(96) as i32 / 96;
-    let (x, h) = (right - tr.left - width - margin, tr.bottom - tr.top);
+    // On a right-to-left taskbar (Hebrew/Arabic Windows) the notification area sits on the left
+    // and child coordinates are mirrored: x runs leftwards from the taskbar's right edge.
+    let rtl = GetWindowLongW(tray, GWL_EXSTYLE) as u32 & WS_EX_LAYOUTRTL != 0;
+    let client_left = |r: &RECT| if rtl { tr.right - r.right } else { r.left - tr.left };
+    let (x, y) = match rendered {
+        Some(render::Layout::Column { .. }) => {
+            let bottom = if has_notify { nr.top } else { tr.bottom };
+            (0, bottom - tr.top - height - margin)
+        }
+        _ => {
+            let edge = if has_notify { client_left(&nr) } else { tr.right - tr.left };
+            (edge - width - margin, 0)
+        }
+    };
 
     let mut cur: RECT = zeroed();
     GetWindowRect(widget, &mut cur);
-    let moved = cur.left - tr.left != x || cur.top != tr.top || cur.right - cur.left != width || cur.bottom - cur.top != h;
+    let moved = client_left(&cur) != x
+        || cur.top - tr.top != y
+        || cur.right - cur.left != width
+        || cur.bottom - cur.top != height;
     let on_top = GetWindow(tray, GW_CHILD) == widget;
     if moved || !on_top || IsWindowVisible(widget) == 0 {
-        SetWindowPos(widget, HWND_TOP, x, 0, width, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SetWindowPos(widget, HWND_TOP, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 }
 
@@ -397,12 +478,15 @@ unsafe fn show_menu(hwnd: HWND) {
     let (refresh, autostart, exit) = (wide("Refresh now"), wide("Start with Windows"), wide("Exit"));
     let alerts = wide("Low battery alerts");
     let copy_label = wide("Copy diagnostics");
+    let probe_label = wide("Probe an unsupported device (60 s)");
     let checked = |on: bool| if on { MF_CHECKED } else { MF_UNCHECKED };
     AppendMenuW(menu, MF_STRING, CMD_REFRESH, refresh.as_ptr());
     AppendMenuW(menu, MF_STRING | checked(settings::alerts_enabled()), CMD_ALERTS, alerts.as_ptr());
     AppendMenuW(menu, MF_STRING | checked(settings::autostart_enabled()), CMD_AUTOSTART, autostart.as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
     AppendMenuW(menu, MF_STRING, CMD_COPY_DIAGNOSTICS, copy_label.as_ptr());
+    let probing = if PROBING.load(Ordering::Relaxed) { MF_GRAYED } else { 0 };
+    AppendMenuW(menu, MF_STRING | probing, CMD_PROBE, probe_label.as_ptr());
     AppendMenuW(menu, MF_STRING, CMD_EXIT, exit.as_ptr());
 
     let mut pt: POINT = zeroed();
@@ -418,6 +502,7 @@ unsafe fn show_menu(hwnd: HWND) {
         CMD_AUTOSTART => settings::set_autostart(!settings::autostart_enabled()),
         CMD_ALERTS => settings::set_alerts(!settings::alerts_enabled()),
         CMD_COPY_DIAGNOSTICS => copy_diagnostics(hwnd),
+        CMD_PROBE => start_probe(),
         CMD_EXIT => {
             let widget = with(|a| a.widget);
             if !widget.is_null() {
@@ -433,6 +518,32 @@ unsafe fn show_menu(hwnd: HWND) {
         }
         _ => {}
     }
+}
+
+static PROBING: AtomicBool = AtomicBool::new(false);
+
+/// Runs the device probe in the background, then opens its file in Notepad.
+fn start_probe() {
+    if PROBING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    std::thread::spawn(|| {
+        init_com();
+        let _ = notify::show(
+            "Probing devices for 60 seconds",
+            "Use the device as usual but don't type. A text file opens when it's done: paste it into a device report on GitHub.",
+        );
+        match probe::run_to_file(probe::LISTEN) {
+            Ok(path) => {
+                let _ = std::process::Command::new("notepad.exe").arg(path).spawn();
+            }
+            Err(e) => {
+                diag::event("probe", format!("failed: {e}"));
+                let _ = notify::show("Probe failed", &e);
+            }
+        }
+        PROBING.store(false, Ordering::Relaxed);
+    });
 }
 
 /// Puts the diagnostics log on the clipboard and confirms with a toast.

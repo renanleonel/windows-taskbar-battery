@@ -23,6 +23,7 @@
 - [Using it](#using-it)
 - [How it works](#how-it-works)
 - [Troubleshooting](#troubleshooting)
+  - [Probing an unsupported device](#probing-an-unsupported-device)
 - [Limitations](#limitations)
 - [Uninstall](#uninstall)
 - [Build from source](#build-from-source)
@@ -43,6 +44,16 @@
 | **Xbox controllers** | Xbox One / Series and other XInput controllers, over the Xbox Wireless adapter, Bluetooth, or USB | Windows.Gaming.Input battery report (exact capacity) |
 | **PlayStation controllers** | DualSense, DualSense Edge, DualShock 4, over USB or Bluetooth | The controller's own input report |
 | **Delux mice** | Delux and other 2.4 GHz mice on the Xenta dongle (USB ID 1D57:FA60) | The dongle's status report (charging state not detected) |
+| **Rapoo mice** | VT2 Pro Max and other Rapoo mice on Rapoo's 2.4 GHz dongle (USB ID 24AE) | The dongle's status report, read without writing to it (charging state not detected) |
+| **MCHOSE mice** | A7, A7 V2, L7, M7, K7 Ultra and other models on M HUB's classic protocol, over the receiver or a cable | The receiver's status report, the one M HUB uses (charging detected). Newer models (A7 V3, K7 V2, K5…) aren't supported yet |
+| **Corsair headsets** | HS80 MAX, VOID WIRELESS V2, VIRTUOSO MAX, and the older VOID / VOID PRO / VOID RGB ELITE / HS70 wireless headsets, over their dongle | The dongle's battery query, as iCUE does (charging detected on the older VOID family only) |
+| **Razer mice and keyboards** | 38 wireless mouse models (Viper, DeathAdder, Basilisk, Naga, Cobra, Pro Click, Orochi V2…) and the wireless BlackWidow V3/V4, DeathStalker V2 Pro and Joro keyboards, over the receiver or a cable | Razer's own battery and charging queries, as Synapse uses them |
+| **SteelSeries mice** | Aerox 3/5/9 Wireless, Prime (Mini) Wireless, Rival 3 Wireless (Gen 2), Rival 650 Wireless, over the dongle or a cable | The mouse's battery query (charging detected) |
+| **VXE mice** | R1 SE (373B:10C9) and MAD R, plus other VXE / ATK mice that answer the same query, over the dongle or a cable | The dongle's battery query, the one the ATK app uses (charging detected) |
+| **Corsair mice and keyboards** | Harpoon, Dark Core, Ironclaw, M65/M75, Sabre, Scimitar, K57, K70 Core TKL, K100 Air… on a SLIPSTREAM dongle | The dongle's battery query, without taking the device from iCUE (charging state not detected) |
+| **Attack Shark mice** | R5 Ultra (373E:0047) over its 2.4 GHz dongle; other Attack Shark mice on a 373E dongle may work but are untested | The dongle's status report, read without writing to it (charging state not detected) |
+| **Other USB devices** | Any dongle or device that reports its battery the standard HID way (a Battery Strength field) | Read straight from the device's own HID description |
+| **MCHOSE headsets** | V9 Pro (291D:385D) and X9 (3837:6045) over their 2.4 GHz dongle | The dongle's battery query, the one M HUB uses (charging state not detected) |
 | **Other headsets** via [HeadsetControl](#other-headsets-headsetcontrol) | SteelSeries Arctis, HyperX Cloud, Corsair, Audeze, Logitech G and more | HeadsetControl, if installed (optional) |
 
 ### Tested on real hardware
@@ -53,10 +64,21 @@
 | Logitech PRO X Wireless (headset) | USB dongle | ✅ matches G HUB |
 | Apple AirPods | Classic Bluetooth | ✅ |
 | Delux wireless mouse | 2.4 GHz dongle (1D57:FA60) | ✅ matches the Delux app (±2%) |
+| VXE R1 SE (mouse) | 2.4 GHz dongle (373B:10C9) | ✅ matches the ATK app |
+| Attack Shark R5 Ultra | 2.4 GHz dongle (373E:0047) | ⚠️ implemented from a device probe, not yet confirmed against Attack Shark's app |
 | HyperX Cloud Flight S | USB dongle | ✅ battery matches NGENUITY |
 | Bluetooth LE mouse/keyboard | Bluetooth LE | ⚠️ implemented, not yet tested on hardware |
 | Xbox / PlayStation controllers | all | ⚠️ implemented, not yet tested on hardware |
 | HeadsetControl headsets | USB dongle | ⚠️ implemented, not yet tested on hardware |
+| MCHOSE V9 Pro / X9 (headset) | 2.4 GHz dongle | ⚠️ implemented, not yet tested on hardware |
+| MCHOSE mice (classic protocol) | 2.4 GHz receiver, cable | ⚠️ implemented, not yet tested on hardware |
+| Rapoo VT2 Pro Max | 2.4 GHz dongle (24AE:1423) | ✅ matches the Rapoo app, per a user report (charging not detected) |
+| Corsair HS80 MAX / VOID WIRELESS V2 / VIRTUOSO MAX | dongle | ⚠️ implemented, not yet tested on hardware |
+| Corsair VOID / VOID PRO / VOID RGB ELITE / HS70 Wireless | dongle | ⚠️ implemented, not yet tested on hardware |
+| Razer mice and keyboards | receiver, cable | ⚠️ implemented, not yet tested on hardware |
+| SteelSeries mice | dongle, cable | ⚠️ implemented, not yet tested on hardware |
+| Corsair mice and keyboards (SLIPSTREAM) | dongle | ⚠️ implemented, not yet tested on hardware |
+| Standard HID battery (other USB devices) | USB | ⚠️ implemented, not yet tested on hardware |
 
 Using a device that isn't listed? Please [open a device report](../../issues/new?template=device_report.yml) saying whether it works, so it can be added to the table.
 
@@ -72,7 +94,7 @@ It runs as a separate program every 60 s and isn't bundled. Its GPL license does
 
 ### Not supported (yet)
 
-Razer, Corsair, and other **2.4 GHz mouse/keyboard dongles** each use their own undocumented protocol. They will show up if they're connected over Bluetooth, but not through their USB dongles. See [Contributing](#contributing) if you want to add one. For many of them, [Wireless-Device-Battery-Monitor](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) already works.
+Razer headsets, newer Corsair dongles (SLIPSTREAM V2, Sabre V2 Pro), and other **2.4 GHz mouse/keyboard dongles** each use their own undocumented protocol. They will show up if they're connected over Bluetooth, but not through their USB dongles. See [Contributing](#contributing) if you want to add one. For many of them, [Wireless-Device-Battery-Monitor](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) already works.
 
 ---
 
@@ -117,7 +139,8 @@ Right-click the widget to see:
 - **Every detected device** with its current level, including disconnected ones. Uncheck a device to hide it from the taskbar, check it again to bring it back.
 - **Refresh now:** checks all devices immediately.
 - **Low battery alerts:** a Windows notification when a device drops to 15%, sent once per discharge. It re-arms after the device is charged or climbs above 20%. On by default.
-- **Start with Windows:** turn launching at login on or off. It's on by default.
+- **Start with Windows:** turn launching at login on or off. It's on by default. It also follows Windows' own Startup apps switch (Task Manager → Startup apps): if that's off, this is unchecked, and checking it turns it back on.
+- **Probe an unsupported device (60 s):** records what your USB dongles send, for a device report. See [Probing an unsupported device](#probing-an-unsupported-device).
 - **Exit**
 
 ### How often it updates
@@ -173,6 +196,7 @@ It works alongside G HUB: requests are tagged with their own software ID, so the
 The Cloud Flight S dongle exposes a vendor HID collection on interface 5 (usage page `0xFF13`, usage
 `0x0001`). taskbar-battery sends the 62-byte report `0x06` from the Classic DSP second command set:
 
+- `BB 01` returns whether the headset is connected in byte 4, so a headset that's off shows as off.
 - `BB 02` returns the battery percentage in byte 7.
 - `BB 03` returns the charging state in byte 4.
 
@@ -237,6 +261,23 @@ If `headsetcontrol.exe` (or `headsetcontrol-windows-x86_64.exe`) is next to `tas
 - Right-click the widget → **Copy diagnostics**, then paste it into a [device report](../../issues/new?template=device_report.yml). It says what each source found and why a device wasn't shown.
 - The log is at `%LOCALAPPDATA%\taskbar-battery\diagnostics.log`, so you can read it first. It holds USB/HID ids, Bluetooth device classes, error codes and the app and Windows versions. It never holds Bluetooth addresses or Bluetooth names, serial numbers or file paths. Bluetooth devices only get a short tag (`bt#395c`) so lines about the same device can be matched up.
 
+### Probing an unsupported device
+
+If your dongle isn't supported, a probe records what it sends so its battery byte can be found without having the device. Right-click the widget → **Probe an unsupported device (60 s)**, keep the device on and use it normally, and **don't type** while it runs. When it's done, the result opens in Notepad. Read it, then paste it into a [device report](../../issues/new?template=device_report.yml) along with the battery level the vendor app (or the device's LED) showed at that moment. It's saved at `%LOCALAPPDATA%\taskbar-battery\probe.txt`.
+
+**What it does:** for 60 seconds it only listens. It never sends commands or writes settings to any device. The one request it makes is a standard read-only HID "get feature report", which asks a device for its current state.
+
+**What the file contains**, for every **USB** HID device (internal keyboards and touchpads included):
+- The USB vendor and product IDs, the manufacturer and product names, and the firmware release number.
+- Each interface's HID usage page and report descriptor, which lists the kinds of reports the device sends.
+- One reading of each feature report.
+- The raw input reports the device sent during the 60 seconds, as hex: how many arrived, which bytes changed, and a few samples.
+- The app version and Windows version.
+
+**What it doesn't contain:** serial numbers, device paths, Bluetooth devices, your user name or any file paths. Standard mouse and keyboard input isn't read at all (Windows doesn't allow it). Some keyboards also send keys over a vendor channel, which the probe does read. That's why you shouldn't type while it runs, and why you should check the file before posting it.
+
+Nothing is sent anywhere. The file stays on your PC until you paste it somewhere yourself.
+
 **The widget overlaps something or is misplaced after a Windows update.**
 - Windows updates can change the taskbar's internals. Please [open an issue](../../issues) with a screenshot and your Windows build (`winver`).
 
@@ -269,7 +310,8 @@ Everything it writes:
 | Location | Purpose |
 |---|---|
 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `TaskbarBattery` | Start with Windows |
-| `HKCU\Software\taskbar-battery` → `AutostartOptOut`, `Hidden`, `LowBatteryAlerts` | Your menu choices |
+| `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run` → `TaskbarBattery` | Windows' Startup apps switch for it (written when you toggle Start with Windows) |
+| `HKCU\Software\taskbar-battery` → `AutostartOptOut`, `Hidden`, `LowBatteryAlerts`, `Welcomed` | Your menu choices, and whether the first-run notification was shown |
 | `HKCU\Software\Classes\AppUserModelId\TaskbarBattery` | Lets Windows show its notifications |
 | `%LOCALAPPDATA%\taskbar-battery\icon.png` | Icon shown in its notifications |
 | `%LOCALAPPDATA%\taskbar-battery\diagnostics.log` | What each device source found, for support (kept under ~512 KB) |
@@ -319,6 +361,8 @@ src/
 ├── xbox.rs            Xbox/XInput controllers (Windows.Gaming.Input)
 ├── playstation.rs     DualSense / DualShock 4 input reports
 ├── delux.rs           Delux / generic mice on the Xenta 2.4 GHz dongle
+├── rapoo.rs           Rapoo mice on Rapoo's 2.4 GHz dongle
+├── attack_shark.rs    Attack Shark mice on their 2.4 GHz dongle
 ├── headsetcontrol.rs  optional HeadsetControl integration
 ├── hyperx.rs          HyperX Cloud Flight S battery (vendor HID report)
 ├── widget.rs          taskbar window, menu, tooltip, worker thread
@@ -340,6 +384,7 @@ Pushing a tag like `v0.2.0` makes GitHub Actions build the exe and publish it as
 Issues and PRs are welcome, especially:
 
 - **Device reports:** tell us what works and what doesn't. Include the output of right-click → **Copy diagnostics**.
+- **Unsupported dongles:** right-click → **Probe an unsupported device (60 s)** records what the dongle sends ([what it captures](#probing-an-unsupported-device)). Paste the file into a device report with the battery level the vendor app showed; that's often enough to add the device.
 - **New brands:** add a module next to `logitech/` and `bluetooth.rs` that returns a list of `device::Observation`s. [HeadsetControl](https://github.com/Sapd/HeadsetControl) and [OpenRazer](https://github.com/openrazer/openrazer) document many headset and Razer protocols.
 - **Multi-monitor taskbars**, Windows 10 testing, and translations.
 
@@ -352,10 +397,16 @@ Please run `cargo clippy --all-targets -- -D warnings` and `cargo test` before o
 - [Wireless-Device-Battery-Monitor](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) by krisgfx9: the original inspiration for this project, and a much broader tool (C++, dozens of brands). If your device isn't supported here, try it.
 - [Solaar](https://github.com/pwr-Solaar/Solaar): the reference for Logitech's HID++ protocol.
 - [HeadsetControl](https://github.com/Sapd/HeadsetControl): headset protocol research.
+- [MchoseBatteryTray](https://github.com/HifumiDaisuki01/MchoseBatteryTray): the MCHOSE mouse status protocol.
+- [OpenRazer](https://github.com/openrazer/openrazer): the Razer protocol and model table.
+- [rivalcfg](https://github.com/flozz/rivalcfg): the SteelSeries mouse protocols.
+- [clicksync](https://github.com/nuitfanee/clicksync): the Rapoo mouse status report.
+- [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub): the Corsair SLIPSTREAM protocol.
+- [madr](https://github.com/dkbednarczyk/madr): the VXE battery query.
 - [Nogenuity](https://github.com/esdedev/nogenuity): HyperX Cloud Flight S protocol documentation.
 - [TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor): inspiration for the taskbar placement technique.
 
-This project isn't affiliated with or endorsed by Logitech, Apple, or Microsoft. All trademarks belong to their owners.
+This project isn't affiliated with or endorsed by Logitech, Razer, Corsair, SteelSeries, MCHOSE, Delux, Rapoo, VXE, Attack Shark, HyperX, Sony, Apple, or Microsoft. All trademarks belong to their owners.
 
 ## License
 
