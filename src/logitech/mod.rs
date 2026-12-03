@@ -44,6 +44,15 @@ pub struct Logitech {
     identities: HashMap<String, Identity>,
 }
 
+/// The interface part of a device id: `2` for the first receiver of a model, `2.2` for a second
+/// one plugged in at the same time (the first keeps its id, so settings tied to it still apply).
+fn port(ep: &Endpoint) -> String {
+    match ep.copy {
+        1 => ep.iface.to_string(),
+        n => format!("{}.{n}", ep.iface),
+    }
+}
+
 impl Logitech {
     pub fn new() -> Self {
         Self { curves: curve::Curves::load(), identities: HashMap::new() }
@@ -53,7 +62,7 @@ impl Logitech {
         let mut out = Vec::new();
         for ep in hidpp::endpoints(api) {
             let receiver = RECEIVER_PIDS.contains(&ep.pid) || ep.product.to_ascii_lowercase().contains("receiver");
-            let key = format!("logi:{:04x}:{}", ep.pid, ep.iface);
+            let key = format!("logi:{:04x}:{}", ep.pid, port(&ep));
             let what = format!("\"{}\" ({})", ep.product, if receiver { "receiver" } else { "direct" });
             let link = match Link::open(api, &ep) {
                 Ok(link) => link,
@@ -73,7 +82,7 @@ impl Logitech {
     }
 
     fn probe(&mut self, link: &dyn Hidpp, ep: &Endpoint, index: u8, via_receiver: bool) -> Option<Observation> {
-        let id = format!("logi:{:04x}:{}:{:02x}", ep.pid, ep.iface, index);
+        let id = format!("logi:{:04x}:{}:{:02x}", ep.pid, port(ep), index);
         let mut result = battery(link, index);
         if via_receiver && !self.identities.contains_key(&id) {
             // A sleeping device times out on the first request but starts waking up from it.
@@ -287,7 +296,7 @@ mod tests {
     }
 
     fn endpoint(pid: u16, product: &str) -> Endpoint {
-        Endpoint { pid, iface: 3, product: product.into(), short: None, long: std::ffi::CString::new("x").unwrap() }
+        Endpoint { pid, iface: 3, product: product.into(), copy: 1, short: None, long: std::ffi::CString::new("x").unwrap() }
     }
 
     #[test]

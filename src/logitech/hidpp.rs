@@ -53,6 +53,9 @@ pub struct Endpoint {
     pub pid: u16,
     pub iface: i32,
     pub product: String,
+    /// 1 for the first interface with this pid and number, 2+ for more of the same receiver
+    /// model plugged in at once (e.g. a mouse's and a keyboard's Lightspeed receivers).
+    pub copy: usize,
     pub(super) short: Option<CString>,
     pub(super) long: CString,
 }
@@ -84,16 +87,18 @@ fn group_collections(collections: impl IntoIterator<Item = Collection>) -> Vec<E
     struct Partial {
         pid: u16,
         iface: i32,
+        instance: String,
         product: String,
         short: Option<CString>,
         long: Option<CString>,
     }
     let mut groups: Vec<Partial> = Vec::new();
     for d in collections.into_iter().filter(|d| d.usage_page >= 0xFF00) {
-        let i = match groups.iter().position(|g| g.pid == d.pid && g.iface == d.iface) {
+        let instance = instance(&d.path);
+        let i = match groups.iter().position(|g| g.pid == d.pid && g.iface == d.iface && g.instance == instance) {
             Some(i) => i,
             None => {
-                groups.push(Partial { pid: d.pid, iface: d.iface, product: d.product, short: None, long: None });
+                groups.push(Partial { pid: d.pid, iface: d.iface, instance, product: d.product, short: None, long: None });
                 groups.len() - 1
             }
         };
@@ -103,10 +108,27 @@ fn group_collections(collections: impl IntoIterator<Item = Collection>) -> Vec<E
             _ => {}
         }
     }
-    groups
-        .into_iter()
-        .filter_map(|g| Some(Endpoint { pid: g.pid, iface: g.iface, product: g.product, short: g.short, long: g.long? }))
-        .collect()
+    // Number copies of the same receiver in a stable order (by instance, which follows the USB port).
+    groups.sort_by(|a, b| (a.pid, a.iface, &a.instance).cmp(&(b.pid, b.iface, &b.instance)));
+    let mut out: Vec<Endpoint> = Vec::new();
+    for g in groups {
+        let Some(long) = g.long else { continue };
+        let copy = 1 + out.iter().filter(|e| e.pid == g.pid && e.iface == g.iface).count();
+        out.push(Endpoint { pid: g.pid, iface: g.iface, product: g.product, copy, short: g.short, long });
+    }
+    out
+}
+
+/// The USB interface a HID collection belongs to, from its path: collections of one interface
+/// differ only in the last part of the instance id, e.g.
+/// `\\?\hid#vid_046d&pid_c547&mi_02&col01#8&6c00884&0&0000#{…}` → `8&6c00884&0`.
+/// Empty when the path doesn't look like that (then collections group by pid and interface only).
+fn instance(path: &CString) -> String {
+    let path = path.to_string_lossy().to_ascii_lowercase();
+    match path.split('#').nth(2).and_then(|id| id.rsplit_once('&')) {
+        Some((interface, _)) => interface.to_string(),
+        None => String::new(),
+    }
 }
 
 /// A HID++ 2.0 request/response channel. `Link` is the real one; tests use a scripted fake.
@@ -312,6 +334,22 @@ mod tests {
         };
         let link = Link { short: None, long };
         assert_eq!(link.feature_index(1, 0x1001).unwrap(), Some(6));
+    }
+
+    #[test]
+    fn two_receivers_of_the_same_model_stay_apart() {
+        // A G502 X's and a G915's Lightspeed receivers, both 046D:C547 (issue #14).
+        let path = |inst: &str, col: u8| format!(r"\\?\HID#VID_046D&PID_C547&MI_02&Col0{col}#8&{inst}&0&000{}#{{4d1e55b2-f16f-11cf-88cb-001111000030}}", col - 1);
+        let rx = |inst: &str, col: u8| Collection { pid: 0xC547, iface: 2, product: "USB Receiver".into(), usage_page: 0xFF00, usage: col as u16, path: CString::new(path(inst, col)).unwrap() };
+        let eps = group_collections([rx("2b1f3a7", 1), rx("6c00884", 1), rx("6c00884", 2), rx("2b1f3a7", 2)]);
+        assert_eq!(eps.len(), 2);
+        assert_eq!(eps.iter().map(|e| e.copy).collect::<Vec<_>>(), [1, 2]);
+        for e in &eps {
+            // Each receiver's short and long collections are paired with each other.
+            let short = e.short.as_deref().unwrap().to_str().unwrap();
+            let long = e.long.to_str().unwrap();
+            assert_eq!(short.split('#').nth(2).unwrap()[..9], long.split('#').nth(2).unwrap()[..9]);
+        }
     }
 
     #[test]
