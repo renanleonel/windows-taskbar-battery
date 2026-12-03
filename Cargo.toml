@@ -1,6 +1,6 @@
 [package]
 name = "taskbar-battery"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
 description = "Battery levels of wireless devices on the Windows taskbar"
 license = "MIT"
