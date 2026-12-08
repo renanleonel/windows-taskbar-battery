@@ -67,7 +67,7 @@ body:
     id: version
     attributes:
       label: taskbar-battery version
-      placeholder: v0.7.5
+      placeholder: v0.7.6
   - type: input
     id: windows
     attributes:
