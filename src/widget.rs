@@ -7,7 +7,7 @@
 //! - A worker thread scans devices and posts WM_APP_UPDATE to the controller.
 
 use crate::device::{Reading, Status, Tracker};
-use crate::{attack_shark, bluetooth, corsair, corsair_slipstream, delux, device, diag, headsetcontrol, hid_battery, hyperx, init_com, logitech, mchose, mchose_mouse, notify, playstation, probe, rapoo, razer, render, settings, steelseries, vxe, wide, xbox};
+use crate::{attack_shark, bluetooth, corsair, corsair_slipstream, delux, device, diag, headsetcontrol, hid_battery, hyperx, init_com, logitech, mchose, mchose_mouse, notify, playstation, probe, pwnage, rapoo, razer, render, settings, steelseries, vxe, wide, xbox};
 use std::cell::RefCell;
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
@@ -209,6 +209,7 @@ fn worker(controller: usize, rx: Receiver<()>) {
     let mut razer = razer::Razer::default();
     let mut steelseries = steelseries::SteelSeries::default();
     let mut vxe = vxe::Vxe::default();
+    let mut pwnage = pwnage::Pwnage::default();
     let mut tracker = Tracker::default();
     let mut alerts = notify::LowBatteryAlerts::default();
     let mut bt = Vec::new();
@@ -227,6 +228,7 @@ fn worker(controller: usize, rx: Receiver<()>) {
         obs.extend(razer.scan(&api));
         obs.extend(steelseries.scan(&api));
         obs.extend(vxe.scan(&api));
+        obs.extend(pwnage.scan(&api));
         obs.extend(corsair_slipstream.scan(&api));
         obs.extend(attack_shark.scan(&api));
         obs.extend(hyperx.scan(&api, forced));

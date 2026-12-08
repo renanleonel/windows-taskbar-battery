@@ -50,6 +50,7 @@
 | **Razer mice and keyboards** | 38 wireless mouse models (Viper, DeathAdder, Basilisk, Naga, Cobra, Pro Click, Orochi V2…) and the wireless BlackWidow V3/V4, DeathStalker V2 Pro and Joro keyboards, over the receiver or a cable | Razer's own battery and charging queries, as Synapse uses them |
 | **SteelSeries mice** | Aerox 3/5/9 Wireless, Prime (Mini) Wireless, Rival 3 Wireless (Gen 2), Rival 650 Wireless, over the dongle or a cable | The mouse's battery query (charging detected) |
 | **VXE mice** | R1 SE (373B:10C9) and MAD R, plus other VXE / ATK mice that answer the same query, over the dongle or a cable | The dongle's battery query, the one the ATK app uses (charging detected) |
+| **Pwnage mice** | Trinity CF (3662:2006 dongle, 3662:2005 cable), and likely other mice on Pwnage's web hub (StormBreaker family) | The mouse's battery query, the one Pwnage's web hub uses (charging detected) |
 | **Corsair mice and keyboards** | Harpoon, Dark Core, Ironclaw, M65/M75, Sabre, Scimitar, K57, K70 Core TKL, K100 Air… on a SLIPSTREAM dongle | The dongle's battery query, without taking the device from iCUE (charging state not detected) |
 | **Attack Shark mice** | R5 Ultra (373E:0047) over its 2.4 GHz dongle; other Attack Shark mice on a 373E dongle may work but are untested | The dongle's status report, read without writing to it (charging state not detected) |
 | **Other USB devices** | Any dongle or device that reports its battery the standard HID way (a Battery Strength field) | Read straight from the device's own HID description |
@@ -77,6 +78,7 @@
 | Corsair VOID / VOID PRO / VOID RGB ELITE / HS70 Wireless | dongle | ⚠️ implemented, not yet tested on hardware |
 | Razer mice and keyboards | receiver, cable | ⚠️ implemented, not yet tested on hardware |
 | SteelSeries mice | dongle, cable | ⚠️ implemented, not yet tested on hardware |
+| Pwnage Trinity CF (mouse) | 2.4 GHz dongle (3662:2006), cable (3662:2005) | ✅ query matches Pwnage's web hub (88%) and detects charging, checked with a test script; not yet run in the app |
 | Corsair mice and keyboards (SLIPSTREAM) | dongle | ⚠️ implemented, not yet tested on hardware |
 | Standard HID battery (other USB devices) | USB | ⚠️ implemented, not yet tested on hardware |
 
