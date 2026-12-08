@@ -16,6 +16,7 @@ mod mchose_mouse;
 mod notify;
 mod playstation;
 mod probe;
+mod pwnage;
 mod rapoo;
 mod razer;
 mod render;
@@ -123,6 +124,7 @@ fn main() {
             obs.extend(vxe::Vxe::default().scan(&api));
             obs.extend(attack_shark::AttackShark::default().scan(&api));
             obs.extend(hyperx::HyperX::default().scan(&api, true));
+            obs.extend(pwnage::Pwnage::default().scan(&api));
             obs.extend(hid_battery::HidBattery::default().scan(&api));
             obs.extend(xbox::scan());
             obs.extend(bluetooth::scan());
