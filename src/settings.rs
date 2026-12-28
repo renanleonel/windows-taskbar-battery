@@ -155,15 +155,19 @@ pub fn hidden_devices() -> Vec<String> {
 
 pub fn toggle_hidden(id: &str) {
     let mut hidden = hidden_devices();
-    match hidden.iter().position(|h| h == id) {
-        Some(i) => {
-            hidden.remove(i);
-        }
-        None => hidden.push(id.to_string()),
-    }
+    toggle(&mut hidden, id);
     let (k, n, data) = (wide(APP_KEY), wide("Hidden"), wide(&hidden.join("\n")));
     unsafe {
         RegSetKeyValueW(HKEY_CURRENT_USER, k.as_ptr(), n.as_ptr(), REG_SZ, data.as_ptr() as *const c_void, (data.len() * 2) as u32);
+    }
+}
+
+/// Removes every copy: versions up to 0.7.6 could save a controller's id more than once.
+fn toggle(hidden: &mut Vec<String>, id: &str) {
+    let before = hidden.len();
+    hidden.retain(|h| h != id);
+    if hidden.len() == before {
+        hidden.push(id.to_string());
     }
 }
 
@@ -239,6 +243,22 @@ fn write_dword(key: &str, name: &str, value: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toggle_hides_and_shows() {
+        let mut h = vec!["a".to_string()];
+        toggle(&mut h, "b");
+        assert_eq!(h, ["a", "b"]);
+        toggle(&mut h, "b");
+        assert_eq!(h, ["a"]);
+    }
+
+    #[test]
+    fn toggle_removes_duplicates() {
+        let mut h = vec!["a".to_string(), "b".to_string(), "a".to_string()];
+        toggle(&mut h, "a");
+        assert_eq!(h, ["b"]);
+    }
 
     #[test]
     fn startup_approved_flag() {
