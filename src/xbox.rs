@@ -43,7 +43,7 @@ fn scan_gamepads() -> windows::core::Result<Vec<Observation>> {
         let raw = RawGameController::FromGameController(&pad)?;
         let name = raw.DisplayName().map(|n| n.to_string()).unwrap_or_default();
         diag::event(&key, format!("\"{name}\": battery via Windows.Gaming.Input"));
-        let id = raw.NonRoamableId().map(|n| n.to_string()).unwrap_or_else(|_| i.to_string());
+        let id = raw.NonRoamableId().map(|n| clean_id(&n.to_string())).unwrap_or_else(|_| i.to_string());
         out.push(Observation {
             id: format!("xinput:{id}"),
             name: Some(if name.is_empty() { "Xbox controller".to_string() } else { name }),
@@ -52,4 +52,21 @@ fn scan_gamepads() -> windows::core::Result<Vec<Observation>> {
         });
     }
     Ok(out)
+}
+
+/// The id's length can count its terminating NUL. The registry cuts strings at a NUL, so with
+/// one in the id a hidden controller would never match its saved entry.
+fn clean_id(id: &str) -> String {
+    id.chars().filter(|c| !c.is_control()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean_id;
+
+    #[test]
+    fn id_has_no_control_characters() {
+        assert_eq!(clean_id("{wgi/nrid/]Xd\\W-Zg<?3}\0"), "{wgi/nrid/]Xd\\W-Zg<?3}");
+        assert_eq!(clean_id("{wgi/nrid/abc}"), "{wgi/nrid/abc}");
+    }
 }
