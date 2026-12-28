@@ -21,7 +21,7 @@ body:
     id: version
     attributes:
       label: taskbar-battery version
-      placeholder: v0.7.6
+      placeholder: v0.7.7
     validations:
       required: true
   - type: input
