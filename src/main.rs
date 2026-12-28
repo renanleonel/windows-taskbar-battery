@@ -21,6 +21,7 @@ mod rapoo;
 mod razer;
 mod render;
 mod settings;
+mod sharkoon;
 mod steelseries;
 mod vxe;
 mod widget;
@@ -125,6 +126,7 @@ fn main() {
             obs.extend(attack_shark::AttackShark::default().scan(&api));
             obs.extend(hyperx::HyperX::default().scan(&api, true));
             obs.extend(pwnage::Pwnage::default().scan(&api));
+            obs.extend(sharkoon::Sharkoon::default().scan(&api));
             obs.extend(hid_battery::HidBattery::default().scan(&api));
             obs.extend(xbox::scan());
             obs.extend(bluetooth::scan());
